@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: holdfast
+      POSTGRES_PASSWORD: holdfast
+      POSTGRES_DB: holdfast
+    ports:
+      - '5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U holdfast']
+      interval: 2s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build: .
+    env_file: .env.example
+    environment:
+      DATABASE_URL: postgres://holdfast:holdfast@db:5432/holdfast
+      SEED_DEMO: 'true'
+    ports:
+      - '3000:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Two worker replicas to show that hold reaping (SKIP LOCKED), queue
+  # admission (advisory locks) and payment reconciliation are replica-safe.
+  worker:
+    build: .
+    command: ['node', 'dist/worker.js']
+    env_file: .env.example
+    environment:
+      DATABASE_URL: postgres://holdfast:holdfast@db:5432/holdfast
+    deploy:
+      replicas: 2
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
